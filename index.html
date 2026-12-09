@@ -1169,6 +1169,13 @@
             // Las 3 primeras se piden ya; las demás cuando el visitante se acerca
             let loadAttr = i < 3 ? 'fetchpriority="high"' : 'loading="lazy"';
 
+            // Videos normales: miniatura HD de YouTube (1280x720, rápida).
+            // Shorts: tu imagen de postimg. Si YouTube no tiene versión HD,
+            // también se usa tu imagen de postimg.
+            let yt = ytId(item.VideoURL);
+            let isShort = /\/shorts\//i.test(item.VideoURL || '');
+            let src = (yt && !isShort) ? `https://i.ytimg.com/vi/${yt}/maxresdefault.jpg` : thumbnail;
+
             html += `
               <div class="item ${claseExtra}">
                 <a href="javascript:void(0)" onclick="openProject('${id}')" class="portfolio-item">
@@ -1179,7 +1186,9 @@
                       <p data-pcid="${id}">${category}</p>
                     </div>
                   </div>
-                  <img src="${thumbnail}" alt="${title}" decoding="async" ${loadAttr}>
+                  <img src="${src}" data-full="${thumbnail}" alt="${title}" decoding="async" ${loadAttr}
+                       onload="if(this.naturalWidth<=120&&this.dataset.full&&this.src!==this.dataset.full)this.src=this.dataset.full"
+                       onerror="if(this.dataset.full&&this.src!==this.dataset.full)this.src=this.dataset.full">
                 </a>
               </div>`;
           });
