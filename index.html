@@ -1166,10 +1166,8 @@
             let category = escapeHtml(item.Category || 'Video');
             let thumbnail = escapeHtml(item.ThumbnailURL);
             let id = escapeHtml(item.ID);
-            // Misma imagen, redimensionada a 900 px y en WebP por images.weserv.nl
-            // (pesa mucho menos y se ve nítida). Si ese servicio falla, se usa la original.
-            let raw = (item.ThumbnailURL || '').trim();
-            let fast = raw ? 'https://images.weserv.nl/?url=' + encodeURIComponent(raw.replace(/^https?:\/\//, '')) + '&w=900&output=webp&q=85' : '';
+            // Las 3 primeras se piden ya; las demás cuando el visitante se acerca
+            let loadAttr = i < 3 ? 'fetchpriority="high"' : 'loading="lazy"';
 
             html += `
               <div class="item ${claseExtra}">
@@ -1181,7 +1179,7 @@
                       <p data-pcid="${id}">${category}</p>
                     </div>
                   </div>
-                  <img src="${escapeHtml(fast)}" data-full="${thumbnail}" onerror="if(this.dataset.full&&this.src!==this.dataset.full){this.src=this.dataset.full}" alt="${title}" decoding="async" ${i < 3 ? 'fetchpriority="high"' : ''}>
+                  <img src="${thumbnail}" alt="${title}" decoding="async" ${loadAttr}>
                 </a>
               </div>`;
           });
