@@ -387,9 +387,10 @@
       }
     </style>
     
-    <script src="https://unpkg.com/@dotlottie/player-component@latest/dist/dotlottie-player.mjs" type="module"></script>
+    <!-- FIX: versión fija en lugar de @latest para que no se rompa sola -->
+    <script src="https://unpkg.com/@dotlottie/player-component@2.7.12/dist/dotlottie-player.mjs" type="module"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js"></script>
-    <script src="https://unpkg.com/imagesloaded@5/imagesloaded.pkgd.min.js"></script>
+    <!-- FIX: se quitó imagesloaded de unpkg (ya no se usa) -->
   </head>
   <body data-spy="scroll" data-target=".site-nav-target" data-offset="200">
 
@@ -1104,10 +1105,11 @@
           }
         });
 
+        // FIX: grid del portafolio sin elementos ocultos ni encimados
         function renderPortfolioGrid(data) {
           const $grid = $('#posts');
           const moldClasses = ["", "item-portrait", "", "", "", "item-portrait", "item-portrait", "", ""];
-          
+
           let html = "";
           data.forEach((item, i) => {
             let claseExtra = moldClasses[i % moldClasses.length];
@@ -1115,9 +1117,10 @@
             let category = escapeHtml(item.Category || 'Video');
             let thumbnail = escapeHtml(item.ThumbnailURL);
             let id = escapeHtml(item.ID);
-            
+
+            // SIN gsap-reveal-img, SIN lazyload y SIN loading="lazy"
             html += `
-              <div class="item col-sm-6 col-md-6 col-lg-4 isotope-mb-2 ${claseExtra} gsap-reveal-img">
+              <div class="item col-sm-6 col-md-6 col-lg-4 isotope-mb-2 ${claseExtra}">
                 <a href="javascript:void(0)" onclick="openProject('${id}')" class="portfolio-item isotope-item">
                   <div class="overlay">
                     <span class="wrap-icon icon-play_circle_filled"></span>
@@ -1126,21 +1129,49 @@
                       <p data-pcid="${id}">${category}</p>
                     </div>
                   </div>
-                  <img src="${thumbnail}" class="lazyload img-fluid" alt="${title}" style="width:100%; height:100%; object-fit:cover;" loading="lazy">
+                  <img src="${thumbnail}" class="img-fluid" alt="${title}" style="width:100%; height:100%; object-fit:cover;">
                 </a>
               </div>`;
           });
 
+          // Si main.js ya había iniciado Isotope en el grid vacío, lo quitamos
+          if ($grid.data('isotope')) $grid.isotope('destroy');
+
           $grid.html(html);
           refreshPortfolioText();
 
-          $grid.imagesLoaded().progress(function() {
-            $grid.isotope('reloadItems').isotope({
-              itemSelector: '.item',
-              layoutMode: 'masonry',
-              transitionDuration: '0.8s'
-            });
+          // Animación de entrada propia (sobre el contenido, no sobre .item,
+          // para no chocar con el posicionamiento de Isotope)
+          gsap.fromTo('#posts .portfolio-item',
+            { opacity: 0, y: 30 },
+            { opacity: 1, y: 0, duration: 0.6, stagger: 0.08, ease: 'power2.out' }
+          );
+
+          if (!$.fn.isotope) {
+            console.error('Isotope no está cargado');
+            return;
+          }
+
+          // Iniciar Isotope UNA sola vez
+          $grid.isotope({
+            itemSelector: '.item',
+            layoutMode: 'masonry',
+            percentPosition: true,
+            transitionDuration: '0.8s'
           });
+
+          // Reacomodar cada vez que una imagen termine de cargar (agrupado por frame)
+          let pending = false;
+          function relayout() {
+            if (pending || !$grid.data('isotope')) return;
+            pending = true;
+            requestAnimationFrame(() => {
+              pending = false;
+              $grid.isotope('layout');
+            });
+          }
+          $grid.find('img').on('load error', relayout);
+          $(window).on('load resize', relayout);
         }
       });
 
@@ -1214,7 +1245,7 @@
             gsap.fromTo("#portfolio-grid-container", 
               { opacity: 0, y: 20 }, 
               { duration: 0.6, opacity: 1, y: 0, ease: "power3.out", 
-                onComplete: () => { $('#posts').isotope('layout'); } 
+                onComplete: () => { if ($('#posts').data('isotope')) $('#posts').isotope('layout'); } 
               }
             );
           }
