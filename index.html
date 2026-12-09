@@ -1139,6 +1139,12 @@
       }
       window.addEventListener('bb-lang', refreshPortfolioText);
 
+      // Saca el ID de cualquier link de YouTube (normal, youtu.be o shorts)
+      function ytId(url) {
+        const m = (url || '').match(/(?:v=|youtu\.be\/|shorts\/|embed\/)([\w-]{11})/);
+        return m ? m[1] : '';
+      }
+
       // --- PORTFOLIO LOGIC ---
       document.addEventListener('DOMContentLoaded', function() {
         const EXCEL_PORTFOLIO = "https://docs.google.com/spreadsheets/d/e/2PACX-1vR9yghObfHQDI1wcM1g4gn2uMOSSd_w-qYkS1TFHAJXsnJDA-zi8A_4X9ymMGhtreM7f0sY8JRGqnBE/pub?gid=0&single=true&output=csv";
@@ -1178,8 +1184,9 @@
             let category = escapeHtml(item.Category || 'Video');
             let thumbnail = escapeHtml(item.ThumbnailURL);
             let id = escapeHtml(item.ID);
-            // Las 3 primeras imágenes se piden con prioridad alta
-            let priority = i < 3 ? 'fetchpriority="high"' : '';
+            // Miniatura ligera de YouTube para que se vea al instante
+            let yt = ytId(item.VideoURL);
+            let fast = yt ? `https://i.ytimg.com/vi/${yt}/mqdefault.jpg` : thumbnail;
 
             html += `
               <div class="item ${claseExtra}">
@@ -1191,7 +1198,7 @@
                       <p data-pcid="${id}">${category}</p>
                     </div>
                   </div>
-                  <img src="${thumbnail}" alt="${title}" decoding="async" ${priority}>
+                  <img src="${fast}" data-full="${thumbnail}" alt="${title}" decoding="async">
                 </a>
               </div>`;
           });
@@ -1202,6 +1209,15 @@
 
           $grid.addClass('portfolio-grid').html(html);
           refreshPortfolioText();
+
+          // Cuando la imagen grande termine de bajar, reemplaza a la de YouTube
+          $grid.find('img[data-full]').each(function() {
+            const img = this, full = img.dataset.full;
+            if (!full || img.getAttribute('src') === full) return;
+            const pre = new Image();
+            pre.onload = () => { img.src = full; };
+            pre.src = full;
+          });
 
           // Animación de entrada de las casillas
           gsap.fromTo('#posts .portfolio-item',
@@ -1235,14 +1251,7 @@
             currentProj = p;
             refreshPortfolioText();
             
-            let youtubeID = "";
-            if (url.includes('v=')) {
-              youtubeID = url.split('v=')[1].split('&')[0];
-            } else if (url.includes('youtu.be/')) {
-              youtubeID = url.split('youtu.be/')[1].split('?')[0];
-            } else {
-              youtubeID = url.split('/').pop();
-            }
+            let youtubeID = ytId(url) || url.split('/').pop().split('?')[0];
             
             let content = (url.includes('youtube.com') || url.includes('youtu.be')) 
               ? `<div style="position:relative;padding-bottom:56.25%;height:0;">
