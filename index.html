@@ -397,11 +397,6 @@
         width: 100%;
         height: 100%;
         object-fit: cover;
-        opacity: 0;
-        transition: opacity 0.5s ease;
-      }
-      #posts.portfolio-grid .portfolio-item img.is-loaded {
-        opacity: 1;
       }
       #posts.portfolio-grid .portfolio-item .overlay {
         z-index: 2;
@@ -1207,17 +1202,6 @@
 
           $grid.addClass('portfolio-grid').html(html);
           refreshPortfolioText();
-
-          // Cada imagen aparece suavemente cuando termina de cargar
-          $grid.find('img').each(function() {
-            const img = this;
-            const show = () => img.classList.add('is-loaded');
-            if (img.complete && img.naturalWidth) show();
-            else {
-              img.addEventListener('load', show, { once: true });
-              img.addEventListener('error', show, { once: true });
-            }
-          });
 
           // Animación de entrada de las casillas
           gsap.fromTo('#posts .portfolio-item',
