@@ -21,6 +21,7 @@
     <!-- Preconnect for fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="preconnect" href="https://i.ytimg.com">
 
     <link rel="stylesheet" href="css/vendor/icomoon/style.css">
     <link rel="stylesheet" href="css/vendor/owl.carousel.min.css">
@@ -395,6 +396,17 @@
       }
       @media (max-width: 575px) {
         #posts.portfolio-grid { column-count: 1; }
+      }
+
+      /* Miniaturas de YouTube: proporción fija, sin saltos */
+      #posts.portfolio-grid .item-video .portfolio-item { aspect-ratio: 16 / 9; }
+      #posts.portfolio-grid .item-short .portfolio-item { aspect-ratio: 9 / 16; }
+      #posts.portfolio-grid .item-video .portfolio-item img,
+      #posts.portfolio-grid .item-short .portfolio-item img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        object-position: center;
       }
 
       /* Loading states */
@@ -1128,9 +1140,111 @@
       }
 
       // --- PORTFOLIO LOGIC ---
+      const RANDOM_ORDER = true;   // false = respeta el orden del Sheet
+      const MAX_ITEMS = 9;
+
+      // Cadena de respaldo: maxres -> sd -> hq -> tu imagen
+      window.thumbFix = function(img, failed) {
+        const order = ['maxresdefault', 'sddefault', 'hqdefault'];
+        if (!failed && img.naturalWidth > 120) return; // YouTube manda 120px si no existe la HD
+        const step = (parseInt(img.dataset.step || '0', 10)) + 1;
+        img.dataset.step = step;
+        const id = img.dataset.yt;
+        if (id && step < order.length) {
+          img.src = 'https://i.ytimg.com/vi/' + id + '/' + order[step] + '.jpg';
+        } else if (img.dataset.full && img.src !== img.dataset.full) {
+          img.src = img.dataset.full;
+        }
+      };
+
+      // Detecta Shorts con link watch?v=: miniatura 16:9 con barras negras a los lados
+      function detectShort(yt, itemEl) {
+        const t = new Image();
+        t.crossOrigin = 'anonymous';
+        t.onload = function() {
+          try {
+            const w = 32, h = 18;
+            const c = document.createElement('canvas');
+            c.width = w; c.height = h;
+            const ctx = c.getContext('2d');
+            ctx.drawImage(t, 0, 0, w, h);
+            const px = ctx.getImageData(0, 0, w, h).data;
+            const lum = (x, y) => {
+              const i = (y * w + x) * 4;
+              return 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
+            };
+            let side = 0, sideN = 0, mid = 0, midN = 0;
+            for (let y = 0; y < h; y++) {
+              for (let x = 0; x < 7; x++)  { side += lum(x, y); sideN++; }
+              for (let x = 25; x < 32; x++) { side += lum(x, y); sideN++; }
+              for (let x = 13; x < 19; x++) { mid += lum(x, y); midN++; }
+            }
+            if ((side / sideN) < 14 && (mid / midN) > 25) {
+              itemEl.classList.remove('item-video');
+              itemEl.classList.add('item-short');
+            }
+          } catch (e) { /* sin permiso de canvas: se queda como video normal */ }
+        };
+        t.src = 'https://i.ytimg.com/vi/' + yt + '/mqdefault.jpg';
+      }
+
+      function renderPortfolioGrid(data) {
+        const $grid = $('#posts');
+
+        let html = "";
+        data.forEach((item, i) => {
+          let title = escapeHtml(item.Titulo);
+          let category = escapeHtml(item.Category || 'Video');
+          let thumbnail = escapeHtml(item.ThumbnailURL || '');
+          let id = escapeHtml(item.ID);
+          let loadAttr = i < 3 ? 'fetchpriority="high"' : 'loading="lazy"';
+
+          let yt = ytId(item.VideoURL);
+          let tipo = (item.Tipo || '').trim().toLowerCase();
+          let isShort = /\/shorts\//i.test(item.VideoURL || '') || /^(short|shorts|reel|vertical)$/.test(tipo);
+          let forcedVideo = /^(video|horizontal)$/.test(tipo);
+          let claseExtra = isShort ? 'item-short' : 'item-video';
+          let needsDetect = yt && !isShort && !forcedVideo;
+
+          let src = yt ? `https://i.ytimg.com/vi/${yt}/maxresdefault.jpg` : thumbnail;
+
+          html += `
+            <div class="item ${claseExtra}" ${needsDetect ? `data-detect="${yt}"` : ''}>
+              <a href="javascript:void(0)" onclick="openProject('${id}')" class="portfolio-item">
+                <div class="overlay">
+                  <span class="wrap-icon icon-play_circle_filled"></span>
+                  <div class="portfolio-item-content">
+                    <h3 data-pid="${id}">${title}</h3>
+                    <p data-pcid="${id}">${category}</p>
+                  </div>
+                </div>
+                <img src="${src}" data-yt="${yt}" data-full="${thumbnail}" data-step="0"
+                     alt="${title}" decoding="async" ${loadAttr}
+                     onload="thumbFix(this,false)" onerror="thumbFix(this,true)">
+              </a>
+            </div>`;
+        });
+
+        if ($.fn.isotope && $grid.data('isotope')) $grid.isotope('destroy');
+        $grid.removeAttr('style');
+
+        $grid.addClass('portfolio-grid').html(html);
+        refreshPortfolioText();
+
+        // Revisa los links watch?v= para ver si en realidad son Shorts
+        document.querySelectorAll('#posts .item[data-detect]').forEach(el => {
+          detectShort(el.dataset.detect, el);
+        });
+
+        gsap.fromTo('#posts .portfolio-item',
+          { opacity: 0, y: 30 },
+          { opacity: 1, y: 0, duration: 0.6, stagger: 0.08, ease: 'power2.out' }
+        );
+      }
+
       document.addEventListener('DOMContentLoaded', function() {
         const EXCEL_PORTFOLIO = "https://docs.google.com/spreadsheets/d/e/2PACX-1vR9yghObfHQDI1wcM1g4gn2uMOSSd_w-qYkS1TFHAJXsnJDA-zi8A_4X9ymMGhtreM7f0sY8JRGqnBE/pub?gid=0&single=true&output=csv";
-        
+
         window.portfolioItems = [];
 
         Papa.parse(EXCEL_PORTFOLIO, {
@@ -1142,70 +1256,16 @@
           },
           complete: function(results) {
             window.portfolioItems = results.data.filter(p => p.ID && p.Titulo);
-            
-            if(window.portfolioItems.length === 0) {
+
+            if (window.portfolioItems.length === 0) {
               document.getElementById('posts').innerHTML = '<div class="col-12 text-center"><p>No projects found.</p></div>';
               return;
             }
 
-            window.portfolioItems.sort(() => Math.random() - 0.5);
-            const itemsToShow = window.portfolioItems.slice(0, 9);
-            renderPortfolioGrid(itemsToShow);
+            if (RANDOM_ORDER) window.portfolioItems.sort(() => Math.random() - 0.5);
+            renderPortfolioGrid(window.portfolioItems.slice(0, MAX_ITEMS));
           }
         });
-
-        // FIX: grid del portafolio con CSS Grid (sin Isotope)
-        function renderPortfolioGrid(data) {
-          const $grid = $('#posts');
-          const moldClasses = ["", "item-portrait", "", "", "", "item-portrait", "item-portrait", "", ""];
-
-          let html = "";
-          data.forEach((item, i) => {
-            let claseExtra = moldClasses[i % moldClasses.length];
-            let title = escapeHtml(item.Titulo);
-            let category = escapeHtml(item.Category || 'Video');
-            let thumbnail = escapeHtml(item.ThumbnailURL);
-            let id = escapeHtml(item.ID);
-            // Las 3 primeras se piden ya; las demás cuando el visitante se acerca
-            let loadAttr = i < 3 ? 'fetchpriority="high"' : 'loading="lazy"';
-
-            // Videos normales: miniatura HD de YouTube (1280x720, rápida).
-            // Shorts: tu imagen de postimg. Si YouTube no tiene versión HD,
-            // también se usa tu imagen de postimg.
-            let yt = ytId(item.VideoURL);
-            let isShort = /\/shorts\//i.test(item.VideoURL || '');
-            let src = (yt && !isShort) ? `https://i.ytimg.com/vi/${yt}/maxresdefault.jpg` : thumbnail;
-
-            html += `
-              <div class="item ${claseExtra}">
-                <a href="javascript:void(0)" onclick="openProject('${id}')" class="portfolio-item">
-                  <div class="overlay">
-                    <span class="wrap-icon icon-play_circle_filled"></span>
-                    <div class="portfolio-item-content">
-                      <h3 data-pid="${id}">${title}</h3>
-                      <p data-pcid="${id}">${category}</p>
-                    </div>
-                  </div>
-                  <img src="${src}" data-full="${thumbnail}" alt="${title}" decoding="async" ${loadAttr}
-                       onload="if(this.naturalWidth<=120&&this.dataset.full&&this.src!==this.dataset.full)this.src=this.dataset.full"
-                       onerror="if(this.dataset.full&&this.src!==this.dataset.full)this.src=this.dataset.full">
-                </a>
-              </div>`;
-          });
-
-          // Si main.js inició Isotope en este contenedor, lo quitamos
-          if ($.fn.isotope && $grid.data('isotope')) $grid.isotope('destroy');
-          $grid.removeAttr('style');
-
-          $grid.addClass('portfolio-grid').html(html);
-          refreshPortfolioText();
-
-          // Animación de entrada de las casillas
-          gsap.fromTo('#posts .portfolio-item',
-            { opacity: 0, y: 30 },
-            { opacity: 1, y: 0, duration: 0.6, stagger: 0.08, ease: 'power2.out' }
-          );
-        }
       });
 
       // --- PROJECT NAVIGATION ---
@@ -1270,9 +1330,7 @@
             document.getElementById('portfolio-grid-container').style.display = "block";
             gsap.fromTo("#portfolio-grid-container", 
               { opacity: 0, y: 20 }, 
-              { duration: 0.6, opacity: 1, y: 0, ease: "power3.out", 
-                
-              }
+              { duration: 0.6, opacity: 1, y: 0, ease: "power3.out" }
             );
           }
         });
