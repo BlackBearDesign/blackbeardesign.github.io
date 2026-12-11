@@ -5,6 +5,7 @@
     <link rel="icon" type="image/png" href="images/icon.png">
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
+    <link rel="preconnect" href="https://i.ytimg.com">
 
     <link rel="stylesheet" href="css/vendor/icomoon/style.css">
     <link rel="stylesheet" href="css/vendor/owl.carousel.min.css">
@@ -92,6 +93,39 @@
 
       .meta-header { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: 2px; color: rgba(255,255,255,0.6); font-weight: 700; }
       .meta-value { display: block; font-size: 15px; font-weight: 800; text-transform: uppercase; margin-bottom: 20px; }
+
+      /* --- GRID DE CATEGORÍA: masonry con columnas CSS (videos 16:9 y Shorts 9:16) --- */
+      #filtered-posts {
+        display: block !important;
+        column-count: 3;
+        column-gap: 20px;
+        margin: 0 !important;
+      }
+      #filtered-posts > .item {
+        display: inline-block;
+        width: 100%;
+        margin: 0 0 20px;
+        padding: 0;
+        break-inside: avoid;
+        -webkit-column-break-inside: avoid;
+      }
+      #filtered-posts .portfolio-item {
+        display: block;
+        position: relative;
+        background: #141414;
+        overflow: hidden;
+      }
+      #filtered-posts .item-video .portfolio-item { aspect-ratio: 16 / 9; }
+      #filtered-posts .item-short .portfolio-item { aspect-ratio: 9 / 16; }
+      #filtered-posts .portfolio-item img {
+        display: block;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        object-position: center;
+      }
+      @media (max-width: 991px) { #filtered-posts { column-count: 2; } }
+      @media (max-width: 575px) { #filtered-posts { column-count: 1; } }
     </style>
   </head>
   <body>
@@ -155,7 +189,7 @@
               <h1 id="current-category-title" style="font-weight: 800; letter-spacing: 3px; text-transform: uppercase;"></h1>
               <img src="images/divider.png" class="wavy-divider" alt="divider">
             </div>
-            <div id="filtered-posts" class="row gutter-isotope-item"></div>
+            <div id="filtered-posts"></div>
           </div>
 
           <div id="project-single-view" style="display: none; opacity: 0;">
@@ -215,6 +249,65 @@
       let currentCat = null;
       let currentProject = null;
       let dtok = 0;
+
+      // --- Utilidades de YouTube ---
+      // Saca el ID de cualquier link de YouTube (normal, youtu.be, shorts o embed)
+      function ytId(url) {
+        const m = (url || '').match(/(?:v=|youtu\.be\/|shorts\/|embed\/)([\w-]{11})/);
+        return m ? m[1] : '';
+      }
+
+      // Cadena de respaldo de miniaturas: maxres -> sd -> hq -> tu imagen
+      window.thumbFix = function(img, failed) {
+        const order = ['maxresdefault', 'sddefault', 'hqdefault'];
+        if (!failed && img.naturalWidth > 120) return; // YouTube manda 120px si no existe la HD
+        const step = (parseInt(img.dataset.step || '0', 10)) + 1;
+        img.dataset.step = step;
+        const id = img.dataset.yt;
+        if (id && step < order.length) {
+          img.src = 'https://i.ytimg.com/vi/' + id + '/' + order[step] + '.jpg';
+        } else if (img.dataset.full && img.src !== img.dataset.full) {
+          img.src = img.dataset.full;
+        }
+      };
+
+      // Detecta Shorts con link watch?v=: miniatura 16:9 con barras negras a los lados
+      function detectShort(yt, itemEl) {
+        const t = new Image();
+        t.crossOrigin = 'anonymous';
+        t.onload = function() {
+          try {
+            const w = 32, h = 18;
+            const c = document.createElement('canvas');
+            c.width = w; c.height = h;
+            const ctx = c.getContext('2d');
+            ctx.drawImage(t, 0, 0, w, h);
+            const px = ctx.getImageData(0, 0, w, h).data;
+            const lum = (x, y) => {
+              const i = (y * w + x) * 4;
+              return 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
+            };
+            let side = 0, sideN = 0, mid = 0, midN = 0;
+            for (let y = 0; y < h; y++) {
+              for (let x = 0; x < 7; x++)  { side += lum(x, y); sideN++; }
+              for (let x = 25; x < 32; x++) { side += lum(x, y); sideN++; }
+              for (let x = 13; x < 19; x++) { mid += lum(x, y); midN++; }
+            }
+            if ((side / sideN) < 14 && (mid / midN) > 25) {
+              itemEl.classList.remove('item-video');
+              itemEl.classList.add('item-short');
+            }
+          } catch (e) { /* sin permiso de canvas: se queda como video normal */ }
+        };
+        t.src = 'https://i.ytimg.com/vi/' + yt + '/mqdefault.jpg';
+      }
+
+      function esc(text) {
+        if (!text) return '';
+        const div = document.createElement('div');
+        div.textContent = text;
+        return div.innerHTML;
+      }
 
       // --- Traducción automática de lo que viene del Sheet (ES/EN) ---
       // Columnas opcionales en el Sheet: Titulo_ES, Descripcion_ES
@@ -276,7 +369,7 @@
         let html = "";
         categories.forEach((cat, i) => {
           html += `<div class="col-md-4 mb-4">
-                    <div class="category-card" onclick="openCategory(categories[${i}])"><h3 data-ci="${i}">${cat}</h3></div>
+                    <div class="category-card" onclick="openCategory(categories[${i}])"><h3 data-ci="${i}">${esc(cat)}</h3></div>
                   </div>`;
         });
         document.getElementById('categories-container').innerHTML = html;
@@ -311,17 +404,36 @@
         document.getElementById('current-category-title').innerText = cat;
         const filtered = allItems.filter(item => (item.Category || 'Video') === cat);
         let html = "";
-        filtered.forEach(item => {
+        filtered.forEach((item, i) => {
+          const id = esc(item.ID);
+          const title = esc(item.Titulo);
+          const thumbnail = esc(item.ThumbnailURL || '');
+          const yt = ytId(item.VideoURL);
+          const tipo = (item.Tipo || '').trim().toLowerCase();
+          const isShort = /\/shorts\//i.test(item.VideoURL || '') || /^(short|shorts|reel|vertical)$/.test(tipo);
+          const forcedVideo = /^(video|horizontal)$/.test(tipo);
+          const claseExtra = isShort ? 'item-short' : 'item-video';
+          const needsDetect = yt && !isShort && !forcedVideo;
+          const src = yt ? `https://i.ytimg.com/vi/${yt}/maxresdefault.jpg` : thumbnail;
+          const loadAttr = i < 3 ? 'fetchpriority="high"' : 'loading="lazy"';
+
           html += `
-            <div class="col-sm-6 col-md-6 col-lg-4 mb-4">
-              <a href="javascript:void(0)" onclick="openProject('${item.ID}')" class="portfolio-item">
-                <div class="overlay"><span class="wrap-icon icon-play_circle_filled"></span><div class="portfolio-item-content"><h3 data-id="${item.ID}">${item.Titulo}</h3></div></div>
-                <img src="${item.ThumbnailURL}" class="img-fluid" style="width:100%; height:250px; object-fit:cover;">
+            <div class="item ${claseExtra}" ${needsDetect ? `data-detect="${yt}"` : ''}>
+              <a href="javascript:void(0)" onclick="openProject('${id}')" class="portfolio-item">
+                <div class="overlay"><span class="wrap-icon icon-play_circle_filled"></span><div class="portfolio-item-content"><h3 data-id="${id}">${title}</h3></div></div>
+                <img src="${src}" data-yt="${yt}" data-full="${thumbnail}" data-step="0"
+                     alt="${title}" decoding="async" ${loadAttr}
+                     onload="thumbFix(this,false)" onerror="thumbFix(this,true)">
               </a>
             </div>`;
         });
         document.getElementById('filtered-posts').innerHTML = html;
         refreshDynamic();
+
+        // Revisa los links watch?v= para ver si en realidad son Shorts
+        document.querySelectorAll('#filtered-posts .item[data-detect]').forEach(el => {
+          detectShort(el.dataset.detect, el);
+        });
 
         if (instant) {
           gsap.set("#selection-view, .home-button-container", { display: "none", opacity: 0 });
@@ -356,17 +468,17 @@
         currentProject = p;
         refreshDynamic();
 
-        let url = p.VideoURL;
-        let youtubeID = url.includes('v=') ? url.split('v=')[1].split('&')[0] : url.split('/').pop();
+        let url = p.VideoURL || '';
+        let youtubeID = ytId(url) || url.split('/').pop().split('?')[0];
 
         let content = (url.includes('youtube.com') || url.includes('youtu.be'))
           ? `<div style="position:relative;padding-bottom:56.25%;height:0;">
-              <iframe src="https://www.youtube.com/embed/${youtubeID}?modestbranding=1&rel=0&iv_load_policy=3&controls=1"
+              <iframe src="https://www.youtube.com/embed/${esc(youtubeID)}?modestbranding=1&rel=0&iv_load_policy=3&controls=1"
               style="position:absolute;top:0;left:0;width:100%;height:100%;border-radius:4px;"
               frameborder="0"
               allowfullscreen></iframe>
              </div>`
-          : `<video controls style="width:100%; border-radius:4px;"><source src="${url}" type="video/mp4"></video>`;
+          : `<video controls style="width:100%; border-radius:4px;"><source src="${esc(url)}" type="video/mp4"></video>`;
 
         document.getElementById('project-visual-content').innerHTML = content;
 
